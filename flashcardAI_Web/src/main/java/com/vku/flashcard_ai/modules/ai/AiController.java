@@ -3,6 +3,7 @@ package com.vku.flashcard_ai.modules.ai;
 import com.vku.flashcard_ai.modules.ai.engine.PersonalAiBrainService;
 import com.vku.flashcard_ai.modules.ai.model.AiChatHistory;
 import com.vku.flashcard_ai.modules.ai.model.PersonalAiBrain;
+import com.vku.flashcard_ai.modules.flashcard.FlashcardJson;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,11 +19,14 @@ public class AiController {
     private final AiService aiService;
     private final ChatHistoryService chatHistoryService;
     private final PersonalAiBrainService brainService;
+    private final FlashcardJson flashcardJson;
 
-    public AiController(AiService aiService, ChatHistoryService chatHistoryService, PersonalAiBrainService brainService) {
+    public AiController(AiService aiService, ChatHistoryService chatHistoryService,
+                        PersonalAiBrainService brainService, FlashcardJson flashcardJson) {
         this.aiService = aiService;
         this.chatHistoryService = chatHistoryService;
         this.brainService = brainService;
+        this.flashcardJson = flashcardJson;
     }
 
     @GetMapping("/personal-brain")
@@ -45,7 +49,7 @@ public class AiController {
         try {
             String prompt = aiService.generatePrompt(request.getTopicName(), request.getCount());
             String jsonResult = aiService.callAiModel(prompt);
-            return ResponseEntity.ok(jsonResult);
+            return ResponseEntity.ok(flashcardJson.normalizeReply(jsonResult));
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body("Error generating AI content: " + e.getMessage());
         }
@@ -64,7 +68,7 @@ public class AiController {
                 chatId = newSession.getChatId();
             }
 
-            String historyMessagesJson = chatHistoryService.getMessagesJsonByChatId(chatId);
+            String historyMessagesJson = flashcardJson.normalizeHistory(chatHistoryService.getMessagesJsonByChatId(chatId));
             String sessionTitle = "";
             try {
                 List<AiChatHistory> userHistories = chatHistoryService.getHistoriesByUser(username);
@@ -83,6 +87,7 @@ public class AiController {
                 aiReply = aiService.callAiModelWithHistory(message, historyMessagesJson);
             }
 
+            aiReply = flashcardJson.normalizeReply(aiReply);
             chatHistoryService.saveMessageToSession(chatId, "user", message, null);
             chatHistoryService.saveMessageToSession(chatId, "ai", aiReply, modelType);
 
@@ -100,6 +105,10 @@ public class AiController {
                 return ResponseEntity.status(401).build();
             }
             List<AiChatHistory> list = chatHistoryService.getHistoriesByUser(principal.getName());
+            // Chuẩn hóa bản hiển thị để người dùng sao chép lại thẻ cũ, không ghi đè lịch sử gốc.
+            for (AiChatHistory session : list) {
+                session.setMessagesJson(flashcardJson.normalizeHistory(session.getMessagesJson()));
+            }
             return ResponseEntity.ok(list);
         } catch (Exception e) {
             e.printStackTrace();

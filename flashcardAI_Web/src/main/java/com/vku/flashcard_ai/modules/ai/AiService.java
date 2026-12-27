@@ -48,7 +48,7 @@ public class AiService {
             "  \"wordPos\": \"Loại từ chính (n), (v), (adj), (adv)\"\n" +
             "}\n\n" +
             "YÊU CẦU BẮT BUỘC:\n" +
-            "1. Chỉ trả về CÁC OBJECT NGOẶC NHỌN {...} ngăn cách bằng dấu phẩy. TUYỆT ĐỐI KHÔNG bọc mảng ngoặc vuông [...] ở ngoài cùng.\n" +
+            "1. Trả về một mảng JSON [...] gồm các thẻ theo đúng mẫu trên.\n" +
             "2. Tuyệt đối KHÔNG viết thêm bất kỳ lời giải thích hay ký tự Markdown nào ngoài các khối JSON.",
             count, topicName
         );
@@ -73,6 +73,15 @@ public class AiService {
             headers.set("x-goog-api-key", activeKey);
 
             ObjectNode rootPayload = objectMapper.createObjectNode();
+            rootPayload.putObject("systemInstruction").putArray("parts").addObject().put("text", """
+                    Khi tạo danh sách từ vựng hoặc flashcard, kể cả khi được yêu cầu tạo tiếp,
+                    chỉ trả về một mảng JSON hợp lệ, không Markdown. Mỗi thẻ có đúng 5 trường chuỗi:
+                    englishVocabulary (từ tiếng Anh), vietnameseVocabulary (nghĩa tiếng Việt),
+                    example (câu tiếng Anh kèm bản dịch theo mẫu 'A cat sleeps. Dịch: Một con mèo đang ngủ.'),
+                    pronunciation (phiên âm IPA), wordPos (ví dụ (n), (v), (adj), (adv)).
+                    Không đổi tên trường theo các mẫu cũ trong hội thoại. Không dùng null.
+                    Với yêu cầu khác, trả lời bình thường.
+                    """);
             ArrayNode contentsArray = rootPayload.putArray("contents");
 
             if (messagesJson != null && !messagesJson.trim().isEmpty() && !messagesJson.trim().equals("[]")) {
@@ -142,8 +151,8 @@ public class AiService {
                     .path("text");
 
             if (!textNode.isMissingNode()) {
-                String extracted = textNode.asText();
-                return extracted.replace("```json", "").replace("```", "").trim();
+                // Giữ ranh giới khối JSON để tách thẻ khỏi phần giải thích của Gemini.
+                return textNode.asText().trim();
             }
         } catch (Exception e) {
             e.printStackTrace();

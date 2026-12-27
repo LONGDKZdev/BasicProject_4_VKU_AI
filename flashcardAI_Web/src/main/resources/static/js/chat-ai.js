@@ -112,6 +112,17 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function flashcardToolbar(content) {
+        try {
+            const cards = JSON.parse(content);
+            if (!Array.isArray(cards) || !cards.length ||
+                !cards.every(c => c?.englishVocabulary?.trim() && c?.vietnameseVocabulary?.trim())) return "";
+        } catch {
+            return "";
+        }
+        return '<div class="ai-action-toolbar"><button class="ai-action-btn copy-json-btn" title="Sao chép JSON"><i class="bx bx-copy"></i></button><button class="ai-action-btn add-flashcard-btn" title="Thêm trực tiếp vào Flashcard"><i class="bx bx-plus-circle"></i></button></div>';
+    }
+
     function renderMessages(messagesJson) {
         chatMessages.innerHTML = "";
         let hasMessages = false;
@@ -125,7 +136,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     hasMessages = true;
                     messages.forEach(msg => {
                         const cssClass = msg.sender === 'user' ? 'user' : 'ai';
-                        let cleanContent = (msg.content || "").trim();
+                        const cleanContent = (msg.content || "").trim();
+                        let contentHtml;
 
                         if (msg.sender === 'ai') {
                             const isPersonal = msg.modelType === 'ai-personal';
@@ -133,17 +145,14 @@ document.addEventListener('DOMContentLoaded', function () {
                                 ? `<div class="ai-model-badge personal">🧠 AI Personal</div>`
                                 : `<div class="ai-model-badge gemini">✨ API AI</div>`;
 
-                            let toolbarHtml = "";
-                            if (cleanContent.includes("englishVocabulary") || cleanContent.includes("{")) {
-                                toolbarHtml = `<div class="ai-action-toolbar"><button class="ai-action-btn copy-json-btn" title="Sao chép JSON"><i class="bx bx-copy"></i></button><button class="ai-action-btn add-flashcard-btn" title="Thêm trực tiếp vào Flashcard"><i class="bx bx-plus-circle"></i></button></div>`;
-                            }
+                            const toolbarHtml = flashcardToolbar(cleanContent);
 
                             contentHtml = `${toolbarHtml}${badgeHtml}<div class="message-text">${escapeHtml(cleanContent)}</div>`;
                         } else {
                             contentHtml = escapeHtml(cleanContent);
                         }
 
-                        chatMessages.innerHTML += `<div class="message ${cssClass} position-relative" data-raw="${escapeHtml(cleanContent)}">${contentHtml}</div>`;
+                        chatMessages.innerHTML += `<div class="message ${cssClass} position-relative">${contentHtml}</div>`;
                     });
                 }
             } catch (err) { console.error(err); }
@@ -166,10 +175,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (e.target.closest('.copy-json-btn')) {
                 const msgEl = e.target.closest('.message');
                 const textEl = msgEl.querySelector('.message-text');
-                const rawText = textEl ? textEl.innerText.trim() : msgEl.getAttribute('data-raw');
+                const rawText = textEl.textContent.trim();
                 if (rawText) {
-                    navigator.clipboard.writeText(rawText);
-                    if (window.showToast) window.showToast("Đã sao chép JSON vào bộ nhớ đệm!", "success");
+                    try {
+                        await navigator.clipboard.writeText(rawText);
+                        window.showToast?.("Đã sao chép JSON vào bộ nhớ đệm!", "success");
+                    } catch {
+                        window.showToast?.("Không thể sao chép tự động. Hãy chọn và sao chép nội dung thẻ.", "warning");
+                    }
                 }
             }
             // 2. Nút Thêm trực tiếp vào Flashcard
@@ -178,9 +191,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const msgEl = e.target.closest('.message');
 
                 const textEl = msgEl.querySelector('.message-text');
-                let rawText = textEl ? textEl.innerText.trim() : (msgEl.getAttribute('data-raw') || "");
-
-                rawText = rawText.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+                const rawText = textEl.textContent.trim();
 
                 const activeTopicId = currentTopicId || urlParams.get('topicId');
 
@@ -214,7 +225,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             );
                         }
                     } else {
-                        if (window.showToast) window.showToast("Lỗi khi thêm từ vựng vào Flashcard!", "danger");
+                        window.showToast?.(res.status === 400 ? escapeHtml(messageText) : "Lỗi khi thêm từ vựng vào Flashcard!", "danger");
                     }
                 } catch (err) {
                     console.error("Lỗi:", err);
@@ -403,12 +414,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     ? `<div class="ai-model-badge personal">🧠 AI Personal</div>`
                     : `<div class="ai-model-badge gemini">✨ API AI</div>`;
 
-                let toolbarHtml = "";
-                if (replyText.includes("englishVocabulary") || replyText.includes("{")) {
-                    toolbarHtml = `<div class="ai-action-toolbar"><button class="ai-action-btn copy-json-btn" title="Sao chép JSON"><i class="bx bx-copy"></i></button><button class="ai-action-btn add-flashcard-btn" title="Thêm trực tiếp vào Flashcard"><i class="bx bx-plus-circle"></i></button></div>`;
-                }
+                const toolbarHtml = flashcardToolbar(replyText);
 
-                loadingElement.setAttribute('data-raw', escapeHtml(replyText));
                 loadingElement.innerHTML = `${toolbarHtml}${badgeHtml}<div class="message-text">${escapeHtml(replyText)}</div>`;
             }
             chatMessages.scrollTop = chatMessages.scrollHeight;

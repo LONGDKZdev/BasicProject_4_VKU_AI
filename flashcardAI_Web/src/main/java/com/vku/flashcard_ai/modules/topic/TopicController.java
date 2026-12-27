@@ -57,6 +57,8 @@ public class TopicController {
 
             String result = topicService.saveTopic(topic);
             return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.internalServerError().body("Error: " + e.getMessage());
@@ -89,6 +91,8 @@ public class TopicController {
             // Gọi service và nhận câu thông báo kết quả chi tiết
             String resultMessage = topicService.appendJsonToTopic(topicId, newJson);
             return ResponseEntity.ok(resultMessage);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body("Lỗi: " + e.getMessage());
         }

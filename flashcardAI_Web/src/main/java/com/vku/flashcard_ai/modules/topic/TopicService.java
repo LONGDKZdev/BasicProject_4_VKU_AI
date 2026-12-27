@@ -1,12 +1,10 @@
 package com.vku.flashcard_ai.modules.topic;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.api.core.ApiFuture;
 import com.google.cloud.firestore.*;
 import com.google.firebase.cloud.FirestoreClient;
 import com.vku.flashcard_ai.modules.flashcard.Flashcard;
+import com.vku.flashcard_ai.modules.flashcard.FlashcardJson;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -17,11 +15,10 @@ import java.util.concurrent.ExecutionException;
 public class TopicService {
 
     private static final String COLLECTION_NAME = "topics";
-    private final ObjectMapper objectMapper;
+    private final FlashcardJson flashcardJson;
 
-    public TopicService(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper.copy()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    public TopicService(FlashcardJson flashcardJson) {
+        this.flashcardJson = flashcardJson;
     }
 
     public String getUserIdByUsername(String username) {
@@ -65,22 +62,17 @@ public class TopicService {
     }
 
     public String saveTopic(Topic topic) throws ExecutionException, InterruptedException {
-        Firestore db = FirestoreClient.getFirestore();
         boolean isNew = (topic.getTopicId() == null || topic.getTopicId().isEmpty());
+        List<Flashcard> parsedCards = isNew && topic.getDataJson() == null
+                ? List.of() : flashcardJson.parse(topic.getDataJson());
+        topic.setDataJson(flashcardJson.write(parsedCards));
+        if (!isNew || !parsedCards.isEmpty()) topic.setCount(parsedCards.size());
+        Firestore db = FirestoreClient.getFirestore();
 
         if (isNew) {
             topic.setTopicId(UUID.randomUUID().toString());
             topic.setCreatedAt(System.currentTimeMillis());
         }
-
-        // Chuẩn hóa và đếm chính xác số lượng thẻ bằng ObjectMapper trước khi lưu
-        List<Flashcard> parsedCards = parseFlashcardList(topic.getDataJson());
-        try {
-            topic.setDataJson(objectMapper.writeValueAsString(parsedCards));
-            if (!parsedCards.isEmpty() || (topic.getDataJson() != null && topic.getDataJson().equals("[]") && !isNew)) {
-                topic.setCount(parsedCards.size());
-            }
-        } catch (Exception ignored) {}
 
         db.collection(COLLECTION_NAME).document(topic.getTopicId()).set(topic).get();
 
@@ -119,6 +111,10 @@ public class TopicService {
 
     // Nối JSON từ vựng mới vào Topic và TỰ ĐỘNG LỌC TRÙNG TỪ VỰNG bằng Jackson ObjectMapper
     public String appendJsonToTopic(String topicId, String rawInputJson) throws ExecutionException, InterruptedException {
+        List<Flashcard> incomingCards = flashcardJson.parse(rawInputJson);
+        if (incomingCards.isEmpty()) {
+            throw new IllegalArgumentException("Không có thẻ từ vựng để thêm.");
+        }
         Firestore db = FirestoreClient.getFirestore();
         DocumentReference docRef = db.collection(COLLECTION_NAME).document(topicId);
         DocumentSnapshot doc = docRef.get().get();
@@ -130,12 +126,12 @@ public class TopicService {
         Topic topic = doc.toObject(Topic.class);
         String existingJson = (topic != null && topic.getDataJson() != null) ? topic.getDataJson().trim() : "[]";
 
-        // 1. Parse danh sách thẻ hiện có và danh sách thẻ mới bằng ObjectMapper
-        List<Flashcard> existingCards = parseFlashcardList(existingJson);
-        List<Flashcard> incomingCards = parseFlashcardList(rawInputJson);
-
-        if (incomingCards.isEmpty()) {
-            return "Dữ liệu JSON không hợp lệ hoặc không chứa thẻ từ vựng nào!";
+        // Không ghi đè bộ thẻ hiện tại nếu dữ liệu cũ không đọc được.
+        List<Flashcard> existingCards;
+        try {
+            existingCards = flashcardJson.parseStored(existingJson);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Chủ đề có thẻ lỗi. Mở Sửa và thay dữ liệu lỗi bằng JSON gốc từ lịch sử chat.", ex);
         }
 
         // 2. Tạo tập hợp các từ tiếng Anh đã tồn tại (chữ thường) để tra cứu O(1)
@@ -169,57 +165,23 @@ public class TopicService {
         }
 
         // 4. Serialize lại thành chuỗi JSON chuẩn và cập nhật Firestore
-        try {
-            String mergedJson = objectMapper.writeValueAsString(existingCards);
-            int totalCount = existingCards.size();
-            long newOrderIndex = System.currentTimeMillis();
-
-            docRef.update(
-                    "dataJson", mergedJson,
-                    "count", totalCount,
-                    "orderIndex", newOrderIndex
-            ).get();
-
-            if (duplicateCount > 0) {
-                return String.format("Đã thêm thành công %d từ mới (Đã bỏ qua %d từ bị trùng)!", addedCount, duplicateCount);
-            } else {
-                return String.format("Đã thêm thành công toàn bộ %d từ vựng vào Flashcard!", addedCount);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-            return "Lỗi chuẩn hóa dữ liệu JSON: " + e.getMessage();
+        docRef.update(
+                "dataJson", flashcardJson.write(existingCards),
+                "count", existingCards.size(),
+                "orderIndex", System.currentTimeMillis()
+        ).get();
+        if (duplicateCount > 0) {
+            return String.format("Đã thêm thành công %d từ mới (Đã bỏ qua %d từ bị trùng)!", addedCount, duplicateCount);
         }
+        return String.format("Đã thêm thành công toàn bộ %d từ vựng vào Flashcard!", addedCount);
     }
 
     // Hàm dùng chung: Làm sạch chuỗi đầu vào và parse thành List<Flashcard> bằng Jackson
     public List<Flashcard> parseFlashcardList(String rawJson) {
-        if (rawJson == null || rawJson.trim().isEmpty() || rawJson.trim().equals("[]") || rawJson.trim().equals("null")) {
-            return new ArrayList<>();
-        }
-
-        String cleanInput = rawJson
-                .replace("```json", "")
-                .replace("```", "")
-                .replace("&quot;", "\"")
-                .replace("&#34;", "\"")
-                .replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&#39;", "'")
-                .trim();
-
-        // Xóa ngoặc vuông dư ở hai đầu nếu có, vá lỗi thiếu dấu phẩy giữa các object }{ và bọc lại chuẩn mảng
-        cleanInput = cleanInput.replaceAll("^\\[+", "").replaceAll("\\]+$", "").trim();
-        if (cleanInput.isEmpty()) {
-            return new ArrayList<>();
-        }
-        cleanInput = cleanInput.replaceAll("(?<=\\})\\s*(?=\\{)", ",");
-        cleanInput = "[" + cleanInput + "]";
-
         try {
-            return objectMapper.readValue(cleanInput, new TypeReference<List<Flashcard>>() {});
-        } catch (Exception e) {
-            System.err.println("⚠️ Không thể parse JSON Flashcard: " + e.getMessage());
+            return flashcardJson.parseStored(rawJson);
+        } catch (IllegalArgumentException e) {
+            // Khi đọc để học, bỏ qua bộ lỗi thay vì làm gián đoạn các chủ đề khác.
             return new ArrayList<>();
         }
     }

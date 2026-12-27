@@ -8,6 +8,7 @@ import com.google.cloud.firestore.Firestore;
 import com.google.firebase.cloud.FirestoreClient;
 import com.vku.flashcard_ai.modules.ai.model.PersonalAiBrain;
 import com.vku.flashcard_ai.modules.flashcard.Flashcard;
+import com.vku.flashcard_ai.modules.flashcard.FlashcardJson;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -22,12 +23,12 @@ public class PersonalAiBrainService {
 
     private static final String COLLECTION_NAME = "personal_ai_brains";
     private final ObjectMapper objectMapper;
-    private final JavaType flashcardListType;
+    private final FlashcardJson flashcardJson;
     private final JavaType stringMapType;
 
-    public PersonalAiBrainService(ObjectMapper objectMapper) {
+    public PersonalAiBrainService(ObjectMapper objectMapper, FlashcardJson flashcardJson) {
         this.objectMapper = objectMapper;
-        this.flashcardListType = objectMapper.getTypeFactory().constructCollectionType(ArrayList.class, Flashcard.class);
+        this.flashcardJson = flashcardJson;
         this.stringMapType = objectMapper.getTypeFactory().constructMapType(HashMap.class, String.class, String.class);
     }
 
@@ -72,7 +73,7 @@ public class PersonalAiBrainService {
     public List<Flashcard> getAndSyncUserKnowledge(String userId, List<Flashcard> latestUserCards) {
         try {
             PersonalAiBrain brain = getOrCreateBrain(userId);
-            List<Flashcard> storedCards = objectMapper.readValue(brain.getCustomKnowledgeJson(), flashcardListType);
+            List<Flashcard> storedCards = flashcardJson.parseStored(brain.getCustomKnowledgeJson());
 
             Set<String> existingKeys = new HashSet<>();
             for (Flashcard fc : storedCards) {
@@ -95,7 +96,7 @@ public class PersonalAiBrainService {
             }
 
             if (changed) {
-                brain.setCustomKnowledgeJson(objectMapper.writeValueAsString(storedCards));
+                brain.setCustomKnowledgeJson(flashcardJson.write(storedCards));
                 saveBrain(brain);
             }
 

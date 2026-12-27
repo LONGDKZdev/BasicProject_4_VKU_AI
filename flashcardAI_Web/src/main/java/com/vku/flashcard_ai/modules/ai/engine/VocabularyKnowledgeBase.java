@@ -203,6 +203,7 @@ public class VocabularyKnowledgeBase {
 
         int posIdx = 0;
         while (selected.size() < targetCount && selected.size() < topCandidates.size()) {
+            int previousSize = selected.size();
             String desiredPos = posOrder[posIdx % posOrder.length];
             boolean foundForPos = false;
 
@@ -227,6 +228,8 @@ public class VocabularyKnowledgeBase {
                     }
                 }
             }
+            // Kho cá nhân và kho nền có thể cùng chứa một từ.
+            if (selected.size() == previousSize) break;
             posIdx++;
         }
 

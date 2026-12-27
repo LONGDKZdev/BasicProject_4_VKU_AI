@@ -265,13 +265,9 @@ public class PersonalAiEngine {
         }
 
         try {
-            List<String> jsonBlocks = new ArrayList<>();
-            for (Flashcard card : generatedCards) {
-                jsonBlocks.add(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(card));
-            }
-            return String.join(",\n", jsonBlocks);
+            return objectMapper.writeValueAsString(generatedCards);
         } catch (Exception e) {
-            return "{\"englishVocabulary\": \"Error\", \"vietnameseVocabulary\": \"Lỗi sinh JSON\", \"example\": \"\", \"pronunciation\": \"\", \"wordPos\": \"(n)\"}";
+            return "Không thể tạo dữ liệu flashcard. Vui lòng thử lại.";
         }
     }
 

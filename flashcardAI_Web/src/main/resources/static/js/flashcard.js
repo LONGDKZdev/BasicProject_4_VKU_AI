@@ -435,7 +435,7 @@
       }
 
       function redirectToChat(topicName, topicId, mode) {
-        const promptText = `Bạn hãy tạo 10 cặp thẻ flashcard cho chủ đề: "${topicName}".\n\nMỗi thẻ có cấu trúc JSON:\n{\n  "englishVocabulary": "Beautiful",\n  "vietnameseVocabulary": "Xinh đẹp",\n  "example": "She has a beautiful smile. Dịch: Cô ấy có nụ cười xinh đẹp.",\n  "pronunciation": "/ˈbjuːtɪfl/",\n  "wordPos": "(adj)"\n}\n\nYÊU CẦU BẮT BUỘC:\n1. Chỉ trả về CÁC OBJECT NGOẶC NHỌN {...} ngăn cách bằng dấu phẩy. KHÔNG bọc ngoặc vuông [...] ở ngoài.\n2. Phân bổ đồng đều loại từ (n), (v), (adj), (adv).`;
+        const promptText = `Bạn hãy tạo 10 cặp thẻ flashcard cho chủ đề: "${topicName}".\n\nMỗi thẻ có cấu trúc JSON:\n{\n  "englishVocabulary": "Beautiful",\n  "vietnameseVocabulary": "Xinh đẹp",\n  "example": "She has a beautiful smile. Dịch: Cô ấy có nụ cười xinh đẹp.",\n  "pronunciation": "/ˈbjuːtɪfl/",\n  "wordPos": "(adj)"\n}\n\nYÊU CẦU BẮT BUỘC:\n1. Chỉ trả về một mảng JSON [...] đúng 5 tên trường như trên, không dùng null hoặc Markdown.\n2. Phân bổ đồng đều loại từ (n), (v), (adj), (adv).`;
 
         if (mode === "new") {
           window.location.href =
@@ -622,6 +622,7 @@
       const existingTopic = topics.find((t) => t.topicId === currentTopicId);
       const updatedTopic = {
         topicId: currentTopicId,
+        createdAt: existingTopic?.createdAt,
         name: name,
         color: selectedColor,
         dataJson: formattedJsonToSave,
@@ -633,14 +634,15 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updatedTopic),
       })
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) {
             els.editTopicModal.hide();
             loadTopicsFromServer();
             if (window.showToast)
               showToast("Đã lưu thay đổi thành công!", "success");
           } else {
-            if (window.showToast) showToast("Lỗi khi lưu chủ đề!", "danger");
+            const message = res.status === 400 ? escapeHtml(await res.text()) : "Lỗi khi lưu chủ đề!";
+            if (window.showToast) showToast(message, "danger");
           }
         })
         .catch((err) => console.error("Lỗi:", err));
